@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <title>Simulação do Modelo de Difusão de Decisão</title>
+    <style>
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            margin: 20px;
+            background-color: #f5f5f5;
+            color: #222;
+        }
+
+        h1, h2 {
+            text-align: center;
+        }
+
+        .layout {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .card {
+            background: #ffffff;
+            border-radius: 8px;
+            padding: 16px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.08);
+        }
+
+        .controls {
+            flex: 1 1 260px;
+            max-width: 320px;
+        }
+
+        .visual {
+            flex: 2 1 600px;
+        }
+
+        label {
+            display: block;
+            margin-top: 8px;
+            font-size: 14px;
+        }
+
+        input[type="number"] {
+            width: 100%;
+            padding: 6px 8px;
+            margin-top: 2px;
+            box-sizing: border-box;
+            border-radius: 4px;
+            border: 1px solid #ccc;
+            font-size: 14px;
+        }
+
+        button {
+            margin-top: 12px;
+            padding: 8px 12px;
+            font-size: 14px;
+            border-radius: 4px;
+            border: none;
+            cursor: pointer;
+            background-color: #1976d2;
+            color: #fff;
+        }
+
+        button:hover {
+            background-color: #145ca4;
+        }
+
+        #trajCanvas {
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            background-color: #ffffff;
+        }
+
+        #stats {
+            margin-top: 10px;
+            font-size: 14px;
+        }
+
+        .legend {
+            font-size: 12px;
+            margin-top: 4px;
+        }
+
+        .explanation {
+            margin-top: 30px;
+        }
+
+        .code-note {
+            font-family: "Courier New", monospace;
+            font-size: 13px;
+            background: #eee;
+            padding: 4px 6px;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Modelo de Difusão de Decisão</h1>
+    <p style="text-align:center; max-width: 800px; margin: 0 auto;">
+        Esta página ilustra o <strong>Drift Diffusion Model (DDM)</strong> com uma simulação simples.
+        As trajetórias mostram a acumulação de evidência. As curvas superior (verde) e inferior (vermelha)
+        representam a distribuição dos tempos de decisão para cada limite.
+    </p>
+
+    <div class="layout">
+        <div class="card controls">
+            <h2>Parâmetros</h2>
+
+            <label for="drift">Drift v (taxa de evidência)</label>
+            <input type="number" id="drift" value="0.3" step="0.05">
+
+            <label for="boundary">Separação do limite a</label>
+            <input type="number" id="boundary" value="1.0" step="0.1" min="0.1">
+
+            <label for="start">Ponto inicial z</label>
+            <input type="number" id="start" value="0.5" step="0.05" min="0">
+
+            <label for="noise">Ruído σ</label>
+            <input type="number" id="noise" value="1.0" step="0.1" min="0.01">
+
+            <label for="dt">Passo temporal dt</label>
+            <input type="number" id="dt" value="0.005" step="0.001" min="0.001">
+
+            <label for="tmax">Tempo máximo (s)</label>
+            <input type="number" id="tmax" value="2.0" step="0.1" min="0.1">
+
+            <label for="ntrials">Número de ensaios</label>
+            <input type="number" id="ntrials" value="200" step="50" min="1">
+
+            <button id="runBtn">Simular</button>
+
+            <div id="stats"></div>
+        </div>
+
+        <div class="card visual">
+            <h2>Trajetórias e distribuições de tempos de decisão</h2>
+            <canvas id="trajCanvas" width="700" height="500"></canvas>
+            <div class="legend">
+                Curva superior <span style="color:green;">(verde)</span>: densidade de RT quando atinge o limite superior (Opção A).<br>
+                Curva inferior <span style="color:red;">(vermelha)</span>: densidade de RT quando atinge o limite inferior (Opção B).<br>
+                Zona central: trajetórias x(t) do processo de difusão entre 0 e a.
+            </div>
+        </div>
+    </div>
+
+    <div class="card explanation">
+        <h2>Descrição do algoritmo de simulação</h2>
+
+        <pre class="code-note">
+Para cada ensaio:
+  1. Inicializar t = 0, x = z
+  2. Enquanto 0 &lt; x &lt; a e t &lt; t_max:
+       - Gerar ruído ~ N(0,1)
+       - Atualizar x = x + v*dt + σ*sqrt(dt)*ruído
+       - Atualizar t = t + dt
+  3. Se x ≥ a: decisão = limite superior (Opção A)
+     Se x ≤ 0: decisão = limite inferior (Opção B)
+        </pre>
+
+        <p>
+            Depois de simular vários ensaios, usamos os tempos de decisão dos ensaios que
+            tocaram o limite superior e inferior para construir duas curvas de densidade
+            (usando um kernel gaussiano) ao longo do eixo do tempo.
+        </p>
+
+        <p>
+            No centro, desenham-se as trajetórias <span class="code-note">x(t)</span>.
+            As linhas em verde correspondem a ensaios que terminaram no limite superior,
+            em vermelho ao limite inferior.
+        </p>
+    </div>
+
+    <script>
+        // Gera N(0,1) com Box-Muller
+        function randn() {
+            let u = 0, v = 0;
+            while (u === 0) u = Math.random();
+            while (v === 0) v = Math.random();
+            return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+        }
+
+        // Simula um ensaio de DDM
+        function simulateTrial(params) {
+            const v = params.v;
+            const a = params.a;
+            const z = params.z;
+            const sigma = params.sigma;
+            const dt = params.dt;
+            const tMax = params.tMax;
+
+            let x = z;
+            let t = 0.0;
+
+            const ts = [t];
+            const xs = [x];
+
+            let decision = null;
+
+            while (t < tMax && x > 0 && x < a) {
+                const noise = randn();
+                x = x + v * dt + sigma * Math.sqrt(dt) * noise;
+                t = t + dt;
+                ts.push(t);
+                xs.push(x);
+
+                if (x >= a) {
+                    decision = "upper";
+                    break;
+                } else if (x <= 0) {
+                    decision = "lower";
+                    break;
+                }
+            }
+
+            return {
+                ts: ts,
+                xs: xs,
+                decision: decision,
+                rt: t
+            };
+        }
+
+        function simulateMany(params, nTrials) {
+            const trials = [];
+            for (let i = 0; i < nTrials; i++) {
+                trials.push(simulateTrial(params));
+            }
+            return trials;
+        }
+
+        // Estatísticas simples e vetores de RT
+        function computeStats(trials) {
+            let upperCount = 0;
+            let lowerCount = 0;
+            const rtsUpper = [];
+            const rtsLower = [];
+
+            trials.forEach(trial => {
+                if (trial.decision === "upper") {
+                    upperCount += 1;
+                    rtsUpper.push(trial.rt);
+                } else if (trial.decision === "lower") {
+                    lowerCount += 1;
+                    rtsLower.push(trial.rt);
+                }
+            });
+
+            function mean(arr) {
+                if (arr.length === 0) return NaN;
+                const s = arr.reduce((a, b) => a + b, 0);
+                return s / arr.length;
+            }
+
+            return {
+                upperCount,
+                lowerCount,
+                undecided: trials.length - upperCount - lowerCount,
+                meanUpper: mean(rtsUpper),
+                meanLower: mean(rtsLower),
+                rtsUpper,
+                rtsLower
+            };
+        }
+
+        function formatSeconds(x) {
+            if (!isFinite(x)) return "n/d";
+            return x.toFixed(3) + " s";
+        }
+
+        // Kernel density gaussiano 1D
+        function gaussianKernelDensity(xs, bandwidth, tMax, nPoints = 200) {
+            const ts = [];
+            const ys = [];
+
+            if (xs.length === 0) {
+                for (let i = 0; i < nPoints; i++) {
+                    ts.push((i / (nPoints - 1)) * tMax);
+                    ys.push(0);
+                }
+                return { ts, ys };
+            }
+
+            for (let i = 0; i < nPoints; i++) {
+                const t = (i / (nPoints - 1)) * tMax;
+                ts.push(t);
+                let sum = 0;
+                xs.forEach(x => {
+                    const u = (t - x) / bandwidth;
+                    sum += Math.exp(-0.5 * u * u);
+                });
+                ys.push(sum / (xs.length * bandwidth * Math.sqrt(2 * Math.PI)));
+            }
+            return { ts, ys };
+        }
+
+        // Desenho combinado: curvas em cima/baixo + trajetórias ao centro
+        function drawCombined(canvas, trials, a, tMax) {
+            const ctx = canvas.getContext("2d");
+            const w = canvas.width;
+            const h = canvas.height;
+
+            ctx.clearRect(0, 0, w, h);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, w, h);
+
+            const marginLeft = 40;
+            const marginRight = 10;
+            const topHeight = 100;
+            const centerHeight = 300;
+            const bottomHeight = 100;
+
+            const centerTop = topHeight;
+            const centerBottom = topHeight + centerHeight;
+
+            // Eixo de tempo na base da zona central
+            ctx.strokeStyle = "#888";
+            ctx.beginPath();
+            ctx.moveTo(marginLeft, centerBottom);
+            ctx.lineTo(w - marginRight, centerBottom);
+            ctx.stroke();
+
+            // RTs por tipo de decisão
+            const rtsUpper = trials.filter(t => t.decision === "upper").map(t => t.rt);
+            const rtsLower = trials.filter(t => t.decision === "lower").map(t => t.rt);
+
+            const bandwidth = tMax / 20;
+            const kdeUpper = gaussianKernelDensity(rtsUpper, bandwidth, tMax);
+            const kdeLower = gaussianKernelDensity(rtsLower, bandwidth, tMax);
+
+            function xScale(t) {
+                return marginLeft + (t / tMax) * (w - marginLeft - marginRight);
+            }
+
+            const maxY = Math.max(
+                1e-6,
+                ...kdeUpper.ys,
+                ...kdeLower.ys
+            );
+
+            // Curva superior (verde)
+            ctx.strokeStyle = "green";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            kdeUpper.ts.forEach((t, i) => {
+                const x = xScale(t);
+                const y = topHeight - (kdeUpper.ys[i] / maxY) * (topHeight - 10);
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+
+            // Curva inferior (vermelha)
+            ctx.strokeStyle = "red";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            kdeLower.ts.forEach((t, i) => {
+                const x = xScale(t);
+                const y = centerBottom + (kdeLower.ys[i] / maxY) * (bottomHeight - 10);
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+
+            // Zona central com trajetórias
+            function yScaleCenter(x) {
+                return centerBottom - (x / a) * centerHeight;
+            }
+
+            // Limites de decisão
+            ctx.strokeStyle = "#aaaaaa";
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(marginLeft, yScaleCenter(0));
+            ctx.lineTo(w - marginRight, yScaleCenter(0));
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(marginLeft, yScaleCenter(a));
+            ctx.lineTo(w - marginRight, yScaleCenter(a));
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Trajetórias
+            const maxTrialsToDraw = Math.min(50, trials.length);
+            for (let i = 0; i < maxTrialsToDraw; i++) {
+                const trial = trials[i];
+                const ts = trial.ts;
+                const xs = trial.xs;
+                if (ts.length < 2) continue;
+
+                if (trial.decision === "upper") {
+                    ctx.strokeStyle = "rgba(0,150,0,0.7)";
+                } else if (trial.decision === "lower") {
+                    ctx.strokeStyle = "rgba(200,0,0,0.7)";
+                } else {
+                    ctx.strokeStyle = "rgba(0,0,0,0.4)";
+                }
+
+                ctx.beginPath();
+                for (let k = 0; k < ts.length; k++) {
+                    const t = ts[k];
+                    const x = xs[k];
+                    const xCanvas = xScale(t);
+                    const yCanvas = yScaleCenter(x);
+                    if (k === 0) ctx.moveTo(xCanvas, yCanvas);
+                    else ctx.lineTo(xCanvas, yCanvas);
+                }
+                ctx.stroke();
+            }
+
+            // Rótulos simples
+            ctx.fillStyle = "#000000";
+            ctx.font = "12px Arial";
+            ctx.fillText("tempo (s)", w / 2 - 25, centerBottom + bottomHeight - 5);
+
+            ctx.save();
+            ctx.translate(12, centerTop + centerHeight / 2);
+            ctx.rotate(-Math.PI / 2);
+            ctx.fillText("evidência x(t)", 0, 0);
+            ctx.restore();
+        }
+
+        document.getElementById("runBtn").addEventListener("click", function () {
+            const v = parseFloat(document.getElementById("drift").value);
+            const a = parseFloat(document.getElementById("boundary").value);
+            const z = parseFloat(document.getElementById("start").value);
+            const sigma = parseFloat(document.getElementById("noise").value);
+            const dt = parseFloat(document.getElementById("dt").value);
+            const tMax = parseFloat(document.getElementById("tmax").value);
+            const nTrials = parseInt(document.getElementById("ntrials").value, 10);
+
+            const params = { v, a, z, sigma, dt, tMax };
+            const trials = simulateMany(params, nTrials);
+
+            const stats = computeStats(trials);
+            const canvas = document.getElementById("trajCanvas");
+            drawCombined(canvas, trials, a, tMax);
+
+            const statsDiv = document.getElementById("stats");
+            statsDiv.innerHTML = `
+                <h3>Resumo dos ensaios</h3>
+                <ul>
+                    <li>Total de ensaios: <strong>${nTrials}</strong></li>
+                    <li>Decisões no limite superior (Opção A): <strong>${stats.upperCount}</strong></li>
+                    <li>Decisões no limite inferior (Opção B): <strong>${stats.lowerCount}</strong></li>
+                    <li>Ensaios sem atingir limite: <strong>${stats.undecided}</strong></li>
+                    <li>Tempo médio (Opção A): <strong>${formatSeconds(stats.meanUpper)}</strong></li>
+                    <li>Tempo médio (Opção B): <strong>${formatSeconds(stats.meanLower)}</strong></li>
+                </ul>
+            `;
+        });
+
+        // Simulação inicial com valores default
+        document.getElementById("runBtn").click();
+    </script>
+</body>
+</html>
