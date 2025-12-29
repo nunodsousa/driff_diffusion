@@ -1,1 +1,1 @@
-https://nunodsousa.github.io/driff_diffusion/
+https://nunodsousa.github.io/drift_diffusion/
